@@ -1,5 +1,6 @@
 const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 const dotenv = require("dotenv");
 const path = require("path");
 
@@ -48,65 +49,11 @@ pool.on("error", (error) => {
 const connectDB = async () => {
   const client = await pool.connect();
   try {
-    // Migrate old tasks schema to new schema if needed
-    await migrateTasksSchema(client);
-    await migrateUsersSchema(client);
+    // Only additive, non-destructive migrations run at startup. Never DROP tables here:
+    // this runs on every deploy/restart against the production database.
     await createTables(client);
   } finally {
     client.release();
-  }
-};
-
-const migrateTasksSchema = async (client) => {
-  try {
-    // Check if old tasks table exists with assigned_to column
-    const result = await client.query(`
-      SELECT column_name FROM information_schema.columns 
-      WHERE table_name = 'tasks' AND column_name = 'assigned_to'
-    `);
-    
-    if (result.rows.length > 0) {
-      // Old schema exists, drop task_updates first due to foreign key
-      await client.query(`DROP TABLE IF EXISTS task_updates CASCADE`);
-      // Drop old tasks table
-      await client.query(`DROP TABLE IF EXISTS tasks CASCADE`);
-      console.log("Dropped old tasks and task_updates tables for schema migration");
-    }
-  } catch (error) {
-    console.log("Tasks schema check passed (new schema or table doesn't exist)");
-  }
-};
-
-const migrateUsersSchema = async (client) => {
-  try {
-    // Check if users table exists with potential schema issues
-    const result = await client.query(`
-      SELECT column_name FROM information_schema.columns 
-      WHERE table_name = 'users'
-      ORDER BY ordinal_position
-    `);
-    
-    const columns = result.rows.map(r => r.column_name);
-    
-    // Expected columns for current schema
-    const expectedColumns = ['id', 'email', 'password_hash', 'role', 'is_active', 'last_login', 'created_at', 'updated_at'];
-    
-    // If schema doesn't match, drop dependent tables and recreate
-    if (columns.length !== expectedColumns.length || !expectedColumns.every((col, idx) => columns[idx] === col)) {
-      console.log("Detected users table schema mismatch, dropping and recreating tables...");
-      // Drop tables in correct order to respect foreign keys
-      await client.query(`DROP TABLE IF EXISTS task_updates CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS tasks CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS leave_requests CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS attendance CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS activity_logs CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS timer_sessions CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS notifications CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS employees CASCADE`);
-      await client.query(`DROP TABLE IF EXISTS users CASCADE`);
-    }
-  } catch (error) {
-    console.log("Users schema check passed (table doesn't exist yet)");
   }
 };
 
@@ -427,27 +374,45 @@ const createTables = async (client) => {
   await client.query(`CREATE INDEX IF NOT EXISTS idx_activity_logs_employee ON activity_logs(employee_id)`);
   await client.query(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)`);
 
-  const hashedPassword = await bcrypt.hash("Admin@123", Number(process.env.BCRYPT_ROUNDS || 10));
-  const adminCheck = await client.query("SELECT id FROM users WHERE email = $1", ["admin@example.com"]);
+  // Admin account. Credentials come from environment variables, never from code:
+  //   ADMIN_EMAIL    (default: admin@example.com)
+  //   ADMIN_PASSWORD if set, the admin's password is set to this on every startup,
+  //                  so changing it in the host's env settings and restarting changes the password.
+  //                  If not set, an existing admin's password is left untouched, and a new admin
+  //                  gets a random password that is printed once to the server log.
+  const adminEmail = (process.env.ADMIN_EMAIL || "admin@example.com").trim().toLowerCase();
+  const adminPasswordFromEnv = process.env.ADMIN_PASSWORD;
+  const bcryptRounds = Number(process.env.BCRYPT_ROUNDS || 10);
+  const adminCheck = await client.query("SELECT id FROM users WHERE email = $1", [adminEmail]);
 
   let adminUserId;
 
   if (adminCheck.rows.length === 0) {
+    const initialPassword = adminPasswordFromEnv || crypto.randomBytes(12).toString("base64url");
     const userResult = await client.query(
       "INSERT INTO users (email, password_hash, role, is_active) VALUES ($1, $2, $3, true) RETURNING id",
-      ["admin@example.com", hashedPassword, "admin"]
+      [adminEmail, await bcrypt.hash(initialPassword, bcryptRounds), "admin"]
     );
     adminUserId = userResult.rows[0].id;
-    console.log("Default admin created: admin@example.com / Admin@123");
+    if (adminPasswordFromEnv) {
+      console.log(`Admin account created: ${adminEmail} (password from ADMIN_PASSWORD)`);
+    } else {
+      console.log(
+        `Admin account created: ${adminEmail} / ${initialPassword}\n` +
+          "Set ADMIN_PASSWORD in the environment to choose your own admin password."
+      );
+    }
   } else {
     adminUserId = adminCheck.rows[0].id;
-    await client.query(
-      `UPDATE users
-       SET password_hash = $1, role = 'admin', is_active = true, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $2`,
-      [hashedPassword, adminUserId]
-    );
-    console.log("Default admin credentials refreshed: admin@example.com / Admin@123");
+    if (adminPasswordFromEnv) {
+      await client.query(
+        `UPDATE users
+         SET password_hash = $1, role = 'admin', is_active = true, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [await bcrypt.hash(adminPasswordFromEnv, bcryptRounds), adminUserId]
+      );
+      console.log(`Admin password set from ADMIN_PASSWORD for ${adminEmail}`);
+    }
   }
 
   const adminEmployeeCheck = await client.query(
