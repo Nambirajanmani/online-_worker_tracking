@@ -28,9 +28,9 @@ class Employee {
         department,
         position,
         phone,
-        address,
-        joiningDate || null,
-        salary || null,
+        address || null,
+        joiningDate && joiningDate !== "" ? joiningDate : null,
+        salary && salary !== "" ? Number(salary) : null,
         reportingManager || null
       ]
     );
@@ -116,8 +116,22 @@ class Employee {
 
     Object.entries(fieldMap).forEach(([inputField, dbField]) => {
       if (typeof updates[inputField] !== "undefined") {
+        let val = updates[inputField];
+        if (inputField === "salary") {
+          val = val === "" || val === null || typeof val === "undefined" ? null : Number(val);
+        } else if (inputField === "joiningDate") {
+          val = val === "" || val === null || typeof val === "undefined" ? null : val;
+        } else if (
+          inputField === "phone" ||
+          inputField === "address" ||
+          inputField === "position" ||
+          inputField === "department" ||
+          inputField === "reportingManager"
+        ) {
+          val = val === "" ? null : val;
+        }
         setClauses.push(`${dbField} = $${paramIndex++}`);
-        values.push(updates[inputField]);
+        values.push(val);
       }
     });
 

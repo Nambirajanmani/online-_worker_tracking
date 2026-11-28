@@ -80,14 +80,32 @@ const updateEmployee = async (req, res) => {
 
     if (req.body.employeeCode && req.body.employeeCode !== employee.employee_code) {
       const existingEmployee = await Employee.findByEmployeeCode(req.body.employeeCode);
-      if (existingEmployee) {
+      if (existingEmployee && Number(existingEmployee.id) !== Number(employee.id)) {
         return res.status(400).json({ success: false, message: "Employee ID already exists" });
       }
     }
 
-    const { department } = req.body;
+    const { department, email, password } = req.body;
+
+    if (email && email !== employee.email) {
+      const existingUser = await User.findByEmail(email);
+      if (existingUser && Number(existingUser.id) !== Number(employee.user_id)) {
+        return res.status(400).json({ success: false, message: "Email already exists" });
+      }
+      await pool.query(
+        "UPDATE users SET email = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+        [email, employee.user_id]
+      );
+    }
+
+    if (password && typeof password === "string" && password.trim()) {
+      await User.updatePassword(employee.user_id, password.trim());
+    }
+
     if (department !== undefined) {
-      const newRole = department === "Management" ? "admin" : "employee";
+      // Retain admin role if user is already an admin or employee_code is ADMIN001 or department is Management
+      const isCurrentlyAdmin = employee.role === "admin" || employee.employee_code === "ADMIN001";
+      const newRole = (department === "Management" || isCurrentlyAdmin) ? "admin" : "employee";
       await pool.query(
         "UPDATE users SET role = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
         [newRole, employee.user_id]
