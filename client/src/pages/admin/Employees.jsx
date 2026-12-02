@@ -204,6 +204,7 @@ const Employees = () => {
   const [formErrors, setFormErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const updateField = (field, rawValue) => {
     let value = rawValue;
@@ -281,13 +282,15 @@ const Employees = () => {
     event.preventDefault();
     const errors = validateForm();
     setFormErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || saving) return;
 
     const action = editingEmployee
       ? updateEmployee({ id: editingEmployee.id, data: formData })
       : createEmployee(formData);
 
+    setSaving(true);
     const result = await dispatch(action);
+    setSaving(false);
     if (!result.type.endsWith("/rejected")) {
       setShowModal(false);
       setEditingEmployee(null);
@@ -600,8 +603,8 @@ const Employees = () => {
                 <button type="button" className="btn-secondary" onClick={closeModal}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary">
-                  {editingEmployee ? "Save changes" : "Create employee"}
+                <button type="submit" disabled={saving} className="btn-primary disabled:cursor-not-allowed disabled:opacity-60">
+                  {saving ? "Saving…" : editingEmployee ? "Save changes" : "Create employee"}
                 </button>
               </div>
             </form>

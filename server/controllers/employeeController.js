@@ -43,14 +43,20 @@ const createEmployee = async (req, res) => {
 
     const role = department === "Management" ? "admin" : "employee";
     const user = await User.create({ email, password, role });
-    const employee = await Employee.create(req.body, user.id);
+    let employee;
+    try {
+      employee = await Employee.create(req.body, user.id);
+    } catch (error) {
+      // Don't leave a login behind without an employee record, or the email would be "already taken".
+      await pool.query("DELETE FROM users WHERE id = $1", [user.id]).catch(() => {});
+      throw error;
+    }
     const fullEmployee = await Employee.findById(employee.id);
 
-    try {
-      await sendWelcomeEmail(email, firstName, password);
-    } catch (error) {
+    // Send the welcome email in the background so a slow or blocked mail server never holds up the response.
+    sendWelcomeEmail(email, firstName, password).catch((error) => {
       console.warn("Welcome email failed", error.message);
-    }
+    });
 
     if (req.user?.employee_id) {
       await pool.query(
