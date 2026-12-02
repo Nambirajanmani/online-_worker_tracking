@@ -1,14 +1,15 @@
 const bcrypt = require("bcryptjs");
 const { pool } = require("../config/database");
+const { encryptPassword, decryptPassword } = require("../utils/passwordVault");
 
 class User {
   static async create({ email, password, role }) {
     const passwordHash = await bcrypt.hash(password, Number(process.env.BCRYPT_ROUNDS || 10));
     const result = await pool.query(
-      `INSERT INTO users (email, password_hash, role)
-       VALUES ($1, $2, $3)
+      `INSERT INTO users (email, password_hash, password_encrypted, role)
+       VALUES ($1, $2, $3, $4)
        RETURNING id, email, role, created_at`,
-      [email, passwordHash, role || "employee"]
+      [email, passwordHash, encryptPassword(password), role || "employee"]
     );
     return result.rows[0];
   }
@@ -46,9 +47,18 @@ class User {
   static async updatePassword(id, newPassword) {
     const passwordHash = await bcrypt.hash(newPassword, Number(process.env.BCRYPT_ROUNDS || 10));
     await pool.query(
-      "UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-      [passwordHash, id]
+      `UPDATE users
+       SET password_hash = $1, password_encrypted = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3`,
+      [passwordHash, encryptPassword(newPassword), id]
     );
+  }
+
+  // Admin-only lookup of the password last set for this user. Returns null when none is stored
+  // (accounts created before this feature) or it can't be decrypted.
+  static async getViewablePassword(id) {
+    const result = await pool.query("SELECT password_encrypted FROM users WHERE id = $1", [id]);
+    return decryptPassword(result.rows[0]?.password_encrypted);
   }
 
   static async updateIsActive(userId, isActive) {

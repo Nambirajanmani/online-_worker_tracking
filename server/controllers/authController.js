@@ -32,7 +32,11 @@ const login = async (req, res) => {
 
     let role = user.role;
     if (user.employee_id) {
-      const expectedRole = user.department === "Management" ? "admin" : "employee";
+      // The main admin account (ADMIN001 / ADMIN_EMAIL) always stays admin, whatever its department.
+      const isMainAdmin =
+        user.employee_code === "ADMIN001" ||
+        user.email === (process.env.ADMIN_EMAIL || "admin@example.com").trim().toLowerCase();
+      const expectedRole = isMainAdmin || user.department === "Management" ? "admin" : "employee";
       if (user.role !== expectedRole) {
         await pool.query(
           "UPDATE users SET role = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",

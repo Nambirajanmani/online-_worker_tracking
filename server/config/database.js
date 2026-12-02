@@ -360,6 +360,9 @@ const createTables = async (client) => {
   await client.query(`CREATE INDEX IF NOT EXISTS idx_reports_department ON reports(department)`);
   await client.query(`CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at)`);
 
+  // Encrypted copy of the password an admin assigned, so the admin can look it up later.
+  await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
+
   await migrateAttendanceSchema(client);
   await migrateLeaveRequestsSchema(client);
   await migrateActivityLogsSchema(client);
@@ -404,6 +407,11 @@ const createTables = async (client) => {
     }
   } else {
     adminUserId = adminCheck.rows[0].id;
+    // Always keep the bootstrap account an active admin, so it can't be locked out by an edit.
+    await client.query(
+      "UPDATE users SET role = 'admin', is_active = true WHERE id = $1 AND (role <> 'admin' OR is_active IS NOT TRUE)",
+      [adminUserId]
+    );
     if (adminPasswordFromEnv) {
       await client.query(
         `UPDATE users

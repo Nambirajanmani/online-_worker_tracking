@@ -1,5 +1,20 @@
 import React, { useEffect, useState } from "react";
-import { FaEdit, FaEye, FaFilter, FaPlus, FaSearch, FaTrash } from "react-icons/fa";
+import {
+  FaBriefcase,
+  FaCheck,
+  FaCopy,
+  FaEdit,
+  FaEye,
+  FaEyeSlash,
+  FaFilter,
+  FaKey,
+  FaLock,
+  FaPlus,
+  FaSearch,
+  FaTimes,
+  FaTrash,
+  FaUser
+} from "react-icons/fa";
 import { useDispatch, useSelector } from "react-redux";
 import AdminLayout from "../../components/admin/AdminLayout";
 import {
@@ -10,6 +25,7 @@ import {
   toggleEmployeeStatus
 } from "../../store/slices/employeeSlice";
 import { fetchTaskStats as fetchStats } from "../../store/slices/taskSlice";
+import { api } from "../../lib/api";
 
 const emptyForm = {
   employeeCode: "",
@@ -41,6 +57,141 @@ const departmentsList = [
   "Finance"
 ];
 
+const errorInputClass = "!border-rose-400 !ring-rose-200 focus:!border-rose-500 focus:!ring-rose-300";
+
+// Random password with at least one lowercase, uppercase, digit and symbol.
+// Ambiguous characters (0/O, 1/l/I) are left out so it is easy to read out to an employee.
+const generatePassword = (length = 12) => {
+  const sets = ["abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "@#$%&*!?"];
+  const all = sets.join("");
+  const random = (max) => {
+    const buffer = new Uint32Array(1);
+    window.crypto.getRandomValues(buffer);
+    return buffer[0] % max;
+  };
+  const chars = sets.map((set) => set[random(set.length)]);
+  while (chars.length < length) chars.push(all[random(all.length)]);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = random(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+};
+
+const FieldLabel = ({ children }) => (
+  <label className="mb-1 block text-sm font-medium text-slate-700">{children}</label>
+);
+
+const FieldError = ({ message }) =>
+  message ? (
+    <p className="mt-1 flex items-center gap-1 text-xs text-rose-500">
+      <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+      </svg>
+      {message}
+    </p>
+  ) : null;
+
+const FormSection = ({ icon, title, single = false, children }) => (
+  <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+    <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-slate-500">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-600">{icon}</span>
+      {title}
+    </h3>
+    <div className={single ? "space-y-4" : "grid grid-cols-1 gap-4 sm:grid-cols-2"}>{children}</div>
+  </section>
+);
+
+const copyText = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Clipboard API needs HTTPS or localhost; fall back to a temporary textarea.
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    document.body.removeChild(textarea);
+  }
+};
+
+// Shows the password the admin last assigned to an employee. Fetched only when "Show" is clicked.
+const StoredPassword = ({ employeeId, dark = false }) => {
+  const [state, setState] = useState({ status: "hidden", password: null });
+  const [copied, setCopied] = useState(false);
+
+  const reveal = async () => {
+    setState({ status: "loading", password: null });
+    try {
+      const response = await api.get(`/admin/employees/${employeeId}/password`);
+      const password = response.data?.data?.password || null;
+      setState({ status: password ? "shown" : "missing", password });
+    } catch {
+      setState({ status: "error", password: null });
+    }
+  };
+
+  const hide = () => {
+    setState({ status: "hidden", password: null });
+    setCopied(false);
+  };
+
+  const copy = async () => {
+    await copyText(state.password);
+    setCopied(true);
+  };
+
+  const box = dark
+    ? "bg-slate-950/60 ring-white/10 text-slate-100"
+    : "bg-slate-50 ring-slate-200 text-slate-900";
+  const button = dark
+    ? "bg-slate-700 text-white hover:bg-slate-600"
+    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100";
+  const muted = dark ? "text-slate-400" : "text-slate-500";
+
+  return (
+    <div>
+      <div className={`flex items-center gap-2 rounded-xl px-3 py-2 ring-1 ${box}`}>
+        {state.status === "missing" ? (
+          <span className={`flex-1 truncate text-sm italic ${muted}`}>Not saved for this employee</span>
+        ) : (
+          <span className="flex-1 truncate font-mono text-sm tracking-wide">
+            {state.status === "shown" ? state.password : "••••••••••"}
+          </span>
+        )}
+        {state.status === "missing" ? null : state.status === "shown" ? (
+          <>
+            <button type="button" onClick={copy} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${button}`}>
+              {copied ? <FaCheck className="text-emerald-500" /> : <FaCopy />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button type="button" onClick={hide} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${button}`}>
+              <FaEyeSlash /> Hide
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={reveal}
+            disabled={state.status === "loading"}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-60 ${button}`}
+          >
+            <FaEye /> {state.status === "loading" ? "Loading…" : "Show"}
+          </button>
+        )}
+      </div>
+      {state.status === "missing" && (
+        <p className={`mt-1.5 text-xs ${muted}`}>
+          This employee's password was set before passwords could be viewed, so it can't be shown. Set a new
+          password in Edit and click Save changes. After that, Show will display it.
+        </p>
+      )}
+      {state.status === "error" && <p className="mt-1.5 text-xs text-rose-500">Couldn't load the password. Try again.</p>}
+    </div>
+  );
+};
+
 const Employees = () => {
   const dispatch = useDispatch();
   const { employees, loading } = useSelector((state) => state.employees);
@@ -51,6 +202,52 @@ const Employees = () => {
   const [viewingEmployee, setViewingEmployee] = useState(null);
   const [formData, setFormData] = useState(emptyForm);
   const [formErrors, setFormErrors] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const updateField = (field, rawValue) => {
+    let value = rawValue;
+    if (field === "firstName" || field === "lastName") value = value.replace(/[^a-zA-Z\s]/g, "");
+    if (field === "phone") value = value.replace(/[^0-9]/g, "").slice(0, 10);
+    if (field === "salary") value = value.replace(/[^0-9]/g, "");
+    if (field === "password") setCopied(false);
+    setFormData((current) => ({ ...current, [field]: value }));
+    if (formErrors[field]) setFormErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  const renderField = (label, field, { type = "text", placeholder = "", prefix } = {}) => (
+    <div>
+      <FieldLabel>{label}</FieldLabel>
+      <div className="relative">
+        {prefix && (
+          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-slate-400">{prefix}</span>
+        )}
+        <input
+          type={type}
+          name={`employee-${field}`}
+          autoComplete="off"
+          inputMode={field === "salary" || field === "phone" ? "numeric" : undefined}
+          value={formData[field]}
+          onChange={(event) => updateField(field, event.target.value)}
+          placeholder={placeholder}
+          maxLength={field === "phone" ? 10 : undefined}
+          className={`input-field ${prefix ? "!pl-9" : ""} ${formErrors[field] ? errorInputClass : ""}`}
+        />
+      </div>
+      <FieldError message={formErrors[field]} />
+    </div>
+  );
+
+  const handleGeneratePassword = () => {
+    updateField("password", generatePassword());
+    setShowPassword(true);
+  };
+
+  const handleCopyPassword = async () => {
+    if (!formData.password) return;
+    await copyText(formData.password);
+    setCopied(true);
+  };
 
   useEffect(() => {
     dispatch(fetchEmployees());
@@ -74,6 +271,7 @@ const Employees = () => {
     if (!formData.email.trim()) errors.email = "Email is required";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = "Enter a valid email address";
     if (!editingEmployee && !formData.password) errors.password = "Password is required";
+    else if (formData.password && formData.password.trim().length < 6) errors.password = "Password must be at least 6 characters";
     if (formData.phone && formData.phone.length !== 10) errors.phone = "Phone number must be exactly 10 digits";
     if (formData.salary && !/^\d+$/.test(formData.salary)) errors.salary = "Salary must be a whole number";
     return errors;
@@ -95,6 +293,8 @@ const Employees = () => {
       setEditingEmployee(null);
       setFormData(emptyForm);
       setFormErrors({});
+      setShowPassword(false);
+      setCopied(false);
     }
   };
 
@@ -139,6 +339,8 @@ const Employees = () => {
     setEditingEmployee(null);
     setFormData(emptyForm);
     setFormErrors({});
+    setShowPassword(false);
+    setCopied(false);
   };
 
   return (
@@ -266,69 +468,58 @@ const Employees = () => {
         </div>
 
         {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4">
-            <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl sm:rounded-[1.5rem] bg-white p-4 sm:p-6 shadow-2xl">
-              <h2 className="text-xl sm:text-2xl font-semibold text-slate-900">
-                {editingEmployee ? "Edit employee" : "Add employee"}
-              </h2>
-              <form onSubmit={handleSubmit} noValidate className="mt-4 sm:mt-6 space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {[
-                    ["Employee ID", "employeeCode", "text"],
-                    ["First Name", "firstName", "text"],
-                    ["Last Name", "lastName", "text"],
-                    ["Email", "email", "email"],
-                    [editingEmployee ? "Password (optional)" : "Password", "password", "password"],
-                    ["Position", "position", "text"],
-                    ["Phone", "phone", "tel"],
-                    ["Joining Date", "joiningDate", "date"],
-                    ["End Date", "endDate", "date"],
-                    ["Salary", "salary", "number"]
-                  ].map(([label, field, type]) => (
-                    <div key={field}>
-                      <label className="mb-1 block text-sm font-medium text-slate-700">{label}</label>
-                      <input
-                        type={field === "salary" ? "text" : type}
-                        value={formData[field]}
-                        onChange={(event) => {
-                          let value = event.target.value;
-                          if (field === "firstName" || field === "lastName") {
-                            value = value.replace(/[^a-zA-Z\s]/g, "");
-                          }
-                          if (field === "phone") {
-                            value = value.replace(/[^0-9]/g, "").slice(0, 10);
-                          }
-                          if (field === "salary") {
-                            value = value.replace(/[^0-9]/g, "");
-                          }
-                          setFormData((current) => ({ ...current, [field]: value }));
-                          if (formErrors[field]) {
-                            setFormErrors((prev) => ({ ...prev, [field]: undefined }));
-                          }
-                        }}
-                        placeholder={field === "phone" ? "10-digit number" : ""}
-                        maxLength={field === "phone" ? 10 : undefined}
-                        className={`input-field ${
-                          formErrors[field] ? "!border-rose-400 !ring-rose-200 focus:!border-rose-500 focus:!ring-rose-300" : ""
-                        }`}
-                      />
-                      {formErrors[field] && (
-                        <p className="mt-1 flex items-center gap-1 text-xs text-rose-500">
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                          </svg>
-                          {formErrors[field]}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-4">
+            <form
+              onSubmit={handleSubmit}
+              noValidate
+              autoComplete="off"
+              className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl ring-1 ring-slate-200 sm:rounded-[1.5rem]"
+            >
+              {/* Header */}
+              <div className="flex items-center gap-4 border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
+                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-sky-600 text-base font-semibold uppercase text-white">
+                  {editingEmployee
+                    ? `${formData.firstName?.[0] || ""}${formData.lastName?.[0] || ""}` || <FaUser />
+                    : <FaPlus />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-lg font-semibold text-slate-900 sm:text-xl">
+                    {editingEmployee
+                      ? `Edit ${[formData.firstName, formData.lastName].filter(Boolean).join(" ") || "employee"}`
+                      : "Add employee"}
+                  </h2>
+                  <p className="truncate text-xs text-slate-500 sm:text-sm">
+                    {editingEmployee
+                      ? `Employee ID ${formData.employeeCode || "—"} · ${formData.email || "no email"}`
+                      : "Fill in the details below to create an account."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  aria-label="Close"
+                  className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <FaTimes />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+                <FormSection icon={<FaUser />} title="Personal details">
+                  {renderField("Employee ID", "employeeCode")}
+                  {renderField("Email", "email", { type: "email" })}
+                  {renderField("First name", "firstName")}
+                  {renderField("Last name", "lastName")}
+                  {renderField("Phone", "phone", { type: "tel", placeholder: "10-digit number" })}
+                </FormSection>
+
+                <FormSection icon={<FaBriefcase />} title="Job details">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700">Department</label>
+                    <FieldLabel>Department</FieldLabel>
                     <select
                       value={formData.department}
-                      onChange={(event) =>
-                        setFormData((current) => ({ ...current, department: event.target.value }))
-                      }
+                      onChange={(event) => updateField("department", event.target.value)}
                       className="input-field"
                     >
                       <option value="">Select department</option>
@@ -339,18 +530,81 @@ const Employees = () => {
                       ))}
                     </select>
                   </div>
-                </div>
+                  {renderField("Position", "position", { placeholder: "e.g. Frontend Developer" })}
+                  {renderField("Joining date", "joiningDate", { type: "date" })}
+                  {renderField("End date", "endDate", { type: "date" })}
+                  {renderField("Salary", "salary", { prefix: "₹", placeholder: "0" })}
+                </FormSection>
 
-                <div className="flex justify-end gap-3">
-                  <button type="button" className="btn-secondary" onClick={closeModal}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn-primary">
-                    {editingEmployee ? "Update" : "Create"}
-                  </button>
-                </div>
-              </form>
-            </div>
+                <FormSection icon={<FaLock />} title="Login & password" single>
+                  {editingEmployee && (
+                    <div>
+                      <FieldLabel>Current password</FieldLabel>
+                      <StoredPassword key={editingEmployee.id} employeeId={editingEmployee.id} />
+                    </div>
+                  )}
+                  <div>
+                    <FieldLabel>{editingEmployee ? "New password" : "Password"}</FieldLabel>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <div className="relative flex-1">
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          name="employee-new-password"
+                          value={formData.password}
+                          onChange={(event) => updateField("password", event.target.value)}
+                          placeholder={editingEmployee ? "Leave blank to keep current password" : "At least 6 characters"}
+                          autoComplete="new-password"
+                          className={`input-field pr-11 ${formErrors.password ? errorInputClass : ""}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((value) => !value)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          title={showPassword ? "Hide password" : "Show password"}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPassword ? <FaEyeSlash /> : <FaEye />}
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleGeneratePassword}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 sm:flex-none"
+                        >
+                          <FaKey className="text-slate-400" /> Generate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCopyPassword}
+                          disabled={!formData.password}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                        >
+                          {copied ? <FaCheck className="text-emerald-500" /> : <FaCopy className="text-slate-400" />}
+                          {copied ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                    <FieldError message={formErrors.password} />
+                    <p className="mt-2 text-xs text-slate-500">
+                      {editingEmployee
+                        ? "Leave blank to keep the current password. To reset it, type or generate a new one and save."
+                        : "Share this password with the employee so they can sign in. You can view it later from View or Edit."}
+                    </p>
+                  </div>
+                </FormSection>
+              </div>
+
+              {/* Footer */}
+              <div className="flex justify-end gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+                <button type="button" className="btn-secondary" onClick={closeModal}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary">
+                  {editingEmployee ? "Save changes" : "Create employee"}
+                </button>
+              </div>
+            </form>
           </div>
         )}
 
@@ -388,6 +642,10 @@ const Employees = () => {
                     <p className="text-sm font-medium text-slate-200">{value}</p>
                   </div>
                 ))}
+                <div className="rounded-xl bg-slate-800/80 p-4 ring-1 ring-white/5 md:col-span-2">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Password</p>
+                  <StoredPassword key={viewingEmployee.id} employeeId={viewingEmployee.id} dark />
+                </div>
               </div>
               <div className="flex justify-end mt-6">
                 <button type="button" className="rounded-xl bg-slate-800 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700 ring-1 ring-white/10 transition-all" onClick={() => setViewingEmployee(null)}>Close</button>

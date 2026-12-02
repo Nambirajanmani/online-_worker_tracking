@@ -231,7 +231,24 @@ const toggleEmployeeStatus = async (req, res) => {
   }
 };
 
+// Admin only: the password last assigned to this employee, so the admin can tell them if they forget it.
+const getEmployeePassword = async (req, res) => {
+  try {
+    const employee = await Employee.findById(req.params.id);
+    if (!employee) {
+      return res.status(404).json({ success: false, message: "Employee not found" });
+    }
+    const password = await User.getViewablePassword(employee.user_id);
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, data: { password } });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
 module.exports = {
+  getEmployeePassword,
   getEmployees,
   createEmployee,
   updateEmployee,
