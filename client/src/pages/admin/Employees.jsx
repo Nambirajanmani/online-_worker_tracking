@@ -205,6 +205,8 @@ const Employees = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
 
   const updateField = (field, rawValue) => {
     let value = rawValue;
@@ -261,6 +263,17 @@ const Employees = () => {
     const matchesDept = selectedDepartment ? employee.department === selectedDepartment : true;
     return matchesSearch && matchesDept;
   });
+
+  const totalRows = filteredEmployees.length;
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedEmployees = filteredEmployees.slice(pageStart, pageStart + pageSize);
+
+  // Go back to the first page whenever the search, department filter or page size changes.
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, selectedDepartment, pageSize]);
 
   const validateForm = () => {
     const errors = {};
@@ -391,7 +404,7 @@ const Employees = () => {
 
         <div className="overflow-hidden rounded-xl sm:rounded-[1.5rem] bg-white shadow-sm ring-1 ring-slate-200">
           {/* The table scrolls inside this box so the heading row can stay pinned at the top. */}
-          <div className="max-h-[calc(100vh-17rem)] min-h-[16rem] overflow-auto">
+          <div className="max-h-[calc(100vh-21rem)] min-h-[16rem] overflow-auto">
             <table className="min-w-[650px] w-full divide-y divide-slate-200">
               <thead>
                 <tr>
@@ -412,8 +425,8 @@ const Employees = () => {
                       <div className="spinner mx-auto" />
                     </td>
                   </tr>
-                ) : filteredEmployees.length ? (
-                  filteredEmployees.map((employee) => (
+                ) : pagedEmployees.length ? (
+                  pagedEmployees.map((employee) => (
                     <tr key={employee.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 sm:px-6 sm:py-4">
                         <div className="flex items-center gap-3">
@@ -468,6 +481,53 @@ const Employees = () => {
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Pagination */}
+          <div className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Total rows: <span className="font-semibold text-slate-900">{totalRows}</span>
+              </span>
+              <label className="flex items-center gap-2">
+                Rows per page
+                <select
+                  value={pageSize}
+                  onChange={(event) => setPageSize(Number(event.target.value))}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm text-slate-700"
+                >
+                  {[12, 24, 96].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="mr-1">
+                {totalRows ? `${pageStart + 1}–${Math.min(pageStart + pageSize, totalRows)} of ${totalRows}` : "0 of 0"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage <= 1}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <span className="px-1">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage >= totalPages}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
 
