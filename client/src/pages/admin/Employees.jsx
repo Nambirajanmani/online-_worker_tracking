@@ -390,14 +390,15 @@ const Employees = () => {
         </div>
 
         <div className="overflow-hidden rounded-xl sm:rounded-[1.5rem] bg-white shadow-sm ring-1 ring-slate-200">
-          <div className="overflow-x-auto">
+          {/* The table scrolls inside this box so the heading row can stay pinned at the top. */}
+          <div className="max-h-[calc(100vh-17rem)] min-h-[16rem] overflow-auto">
             <table className="min-w-[650px] w-full divide-y divide-slate-200">
-              <thead className="bg-slate-50">
+              <thead>
                 <tr>
                   {["Employee", "Employee ID", "Department", "Position", "Email", "Status", "Actions"].map((heading) => (
                     <th
                       key={heading}
-                      className="px-4 py-3 sm:px-6 sm:py-4 text-left text-xs font-semibold uppercase tracking-[0.15em] text-slate-500"
+                      className="sticky top-0 z-10 whitespace-nowrap bg-slate-50 px-4 py-3 sm:px-6 sm:py-4 text-left text-xs font-semibold uppercase tracking-[0.15em] text-slate-500 shadow-[inset_0_-1px_0_#e2e8f0]"
                     >
                       {heading}
                     </th>
